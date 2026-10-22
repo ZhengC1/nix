@@ -27,7 +27,8 @@ read end to end.
 
 **Never write to the author's branch.** No commit, no push, no amend, no rebase, no
 force-anything. The worktree exists to read and to run tests. Never resolve or edit a thread
-that is not mine.
+that is not mine. The one write this routine makes outside its own threads and its own vote is
+adding Copilot as a reviewer in Phase 0 — with my yes, per PR.
 
 **However the run ends, it cleans up after itself.** Worktrees, scratch dirs and chats from
 finished reviews are not free: they pile up until the next run cannot tell live work from dead. So
@@ -62,6 +63,7 @@ invoking `code-review` directly.
 | `--follow-up` | Skip fresh review. Only re-check my existing threads where the author has replied, then reply and resolve the ones that are genuinely fixed. |
 | `--since-iteration N` | Review only what changed after iteration N, instead of the whole PR. |
 | `--no-verify` | Skip Phase 5's refutation pass. Then **post nothing** — report the candidate findings to me locally and stop. |
+| `--no-copilot-gate` | Review a PR even though Copilot has not reviewed it. Off by default — see [Phase 0](#phase-0--scope). |
 | `--effort <low\|medium\|high>` | How hard the find and refute passes work. Default `medium`. A bare `low` / `medium` / `high` anywhere in `$ARGUMENTS` means the same thing. See [Effort](#effort). |
 | `--vote <v>` | Propose a vote at the end. Still requires my explicit yes in chat before it is cast. |
 | `--audit-only` | Run Phase 9 alone against a previous run. No reviewing, no writes. |
@@ -118,12 +120,15 @@ Azure DevOps calls, no worktrees, no `az`, no other phase, and no model-selectio
    context-isolated refuter subagents try to *kill* each finding and it is posted only if they
    fail; anything they split on is downgraded to `Question:` instead of being dropped or posted
    as a defect.
-4. Voting is separately gated (`ADO_REVIEW_ALLOW_VOTE=1`, plus my yes in chat) and is never
+4. The Copilot gate in two lines: a PR Copilot has not reviewed is held, not reviewed, and
+   `request-copilot` triggers its pass only with my yes in chat; `--no-copilot-gate` overrides
+   the hold and is then stated in the report.
+5. Voting is separately gated (`ADO_REVIEW_ALLOW_VOTE=1`, plus my yes in chat) and is never
    implied by having finished a review.
-5. The script help texts, available separately: `~/.claude/scripts/ado-review.sh help`,
+6. The script help texts, available separately: `~/.claude/scripts/ado-review.sh help`,
    `~/.claude/scripts/pr-test-evidence.sh help`, and `~/.claude/scripts/claude-sweep.sh help`
    (what this routine registers and reaps).
-6. The single most useful invocation: `/review-open-prs <pr> --dry-run`.
+7. The single most useful invocation: `/review-open-prs <pr> --dry-run`.
 
 Do not run `--help` together with any other work. It is a request for information, not a run.
 
@@ -142,6 +147,10 @@ ado-review.sh review-prs [--include-drafts]  active PRs I am a reviewer on, org-
 ado-review.sh about <pr>                     author, description, reviewers + votes, iterations
 ado-review.sh iterations <pr>                iteration list with source commit ids
 ado-review.sh files <pr> [iteration]         paths changed, per the server
+ado-review.sh copilot-status <pr>            has Copilot reviewed the latest iteration?
+                                             exit 0 = yes, 1 = no, 2 = could not read
+ado-review.sh copilot-threads <pr> [--all]   Copilot's own threads, unresolved by default
+ado-review.sh request-copilot <pr>           add Copilot as a reviewer, which triggers its pass
 ado-review.sh my-threads <pr> [--all]        threads I opened
 ado-review.sh needs-me <pr>                  my threads where someone else spoke last
 ado-review.sh comment <pr> <file> [--path <p> --line <n> [--end-line <n>]]
@@ -184,7 +193,9 @@ claude-sweep.sh finish [--keep-worktrees]    # reap this run's own artifacts
 `vote` print what they would send and write nothing — set it for the whole run under
 `--dry-run`. `ADO_REVIEW_ALLOW_VOTE=1` is required to vote at all; `ADO_REVIEW_ALLOW_REJECT=1`
 additionally for `reject`. Set either only after I have approved that specific vote in this
-conversation. `comment` refuses on its own to anchor a finding on a line the PR did not change.
+conversation. `ADO_REVIEW_ALLOW_REVIEWER=1` is required by `request-copilot`, which writes to
+someone else's PR — same rule, my yes in chat for that specific PR. `comment` refuses on its
+own to anchor a finding on a line the PR did not change.
 
 ---
 
@@ -216,8 +227,33 @@ reject an unrecognised level by asking me rather than guessing.
 3. Print the queue: id, project/repo, title, author, source branch, my current vote, required or
    optional. **Group it by repo** — consecutive PRs in one repo share a checkout and a build.
 4. Under `--audit-only`, go straight to Phase 9 for each PR and stop. Under `--follow-up`, go to
-   [Follow-up mode](#follow-up-mode).
-5. If the queue is empty, say so and stop.
+   [Follow-up mode](#follow-up-mode). Neither re-reviews the code, so neither passes the gate
+   below.
+5. **The Copilot gate — Copilot reviews first, I review second.** Run
+   `ado-review.sh copilot-status <pr>` for every PR still in the queue (exit 0 = Copilot has
+   commented on the latest iteration, 1 = it has not, 2 = the state could not be read), and
+   print its verdict beside the PR:
+
+   - **`current`** — Copilot's pass covers the code I am about to read. Proceed to Phase 1.
+   - **`stale` or `none`** — **hold the PR: no checkout, no review, nothing posted.** Say which
+     PRs are held and why, ask for my explicit yes, and only then, once per held PR:
+     `ADO_REVIEW_ALLOW_REVIEWER=1 ado-review.sh request-copilot <pr>`. Adding Copilot to the
+     reviewer list is what triggers its pass, and it is a write to someone else's PR, so it is
+     gated exactly like a vote — my yes in this conversation, never a default, never in bulk
+     without me seeing the list. Under `--dry-run` also set `ADO_REVIEW_DRY_RUN=1` so the
+     request only prints. **The PR stays held either way**: Copilot's pass is not instant, and
+     a later run picks it up once it has landed.
+   - **exit 2** — the state could not be read. That is a failure, not a pass: say so and hold.
+
+   `none` is honestly ambiguous, and the script says so in its own output: a Copilot pass that
+   finds nothing leaves no comment, so it looks exactly like a pass that never ran, and
+   `requestedAsReviewer` is the only hint. Never resolve that ambiguity in favour of "it must
+   have run clean" — a redundant Copilot pass costs nothing of mine, and my review landing on
+   code Copilot never saw costs me the cheap half of the findings.
+
+   `--no-copilot-gate` reviews a held PR anyway. Then say so **in the run header and in the
+   report**, so every finding from that PR is read knowing Copilot had not filtered it first.
+6. If the queue is empty — or everything in it is held — say so and stop.
 
 Process PRs **one at a time, to completion**. A failure on one PR must not abort the rest —
 record it and move on.
@@ -285,6 +321,19 @@ In this order, and do not skip to the diff:
    ones. Two things come out of this: you must not re-post what someone already said, and a
    thread the author already answered tells you what they know. Record every existing finding
    as a dedupe key (file, rough concern).
+
+   **Copilot's threads are in that dedupe set and are its biggest single source of accidental
+   duplication** — it read this code before I did. Pull them out explicitly with
+   `ado-review.sh copilot-threads <pr> --all` and read each one in full:
+
+   - Never re-post a concern Copilot already raised, in any status. A `[P2]` of mine that
+     restates an open Copilot thread is noise with my name on it.
+   - A Copilot finding the author dismissed — `wontFix`, `closed` — is a call they already
+     made, and reopening it as my own finding is re-litigating someone else's decision. It
+     goes in the report for me to judge, not into a new thread.
+   - Carry every **unresolved** Copilot thread into the Phase 9 report. That is what the author
+     still owes an answer on, and it belongs in my picture of where the PR stands even though
+     none of it is mine to post.
 3. `files <pr>` and `git diff --stat "$BASE..$HEAD"` — agree with the server about what changed.
    If they disagree, the tip moved; go back to Phase 1.
 4. Read the diff in full, then read the *surrounding* code for every file it touches. A hunk
@@ -555,7 +604,8 @@ All of these are commands, not judgments. Every one must pass before that findin
    only; `Question:` / `Nit:` / `Suggestion:` carry no `[P#]`. `/pr-triage` parses these labels
    mechanically off the root comment, so a malformed label silently changes how seriously the
    author's own tooling treats it.
-5. Not a duplicate of an existing thread from Phase 2 or of another finding in this batch.
+5. Not a duplicate of an existing thread from Phase 2 — **Copilot's threads included, resolved
+   ones too** — or of another finding in this batch.
 
 ## Phase 7 — Post
 
@@ -754,8 +804,11 @@ Delete any scratch test files you wrote into the worktree — Phase 10 removes t
 
 Then report, across all PRs:
 
-| PR | Author | Candidates | Refuted | Posted | P0/P1/P2/P3 | Questions | My vote | SHA reviewed |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| PR | Author | Copilot | Candidates | Refuted | Posted | P0/P1/P2/P3 | Questions | My vote | SHA reviewed |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+
+The Copilot column is its Phase 0 verdict and its unresolved thread count — `current, 2 open`,
+`none — held`, `stale — reviewed anyway (--no-copilot-gate)`.
 
 Below the table, say which model ran Phase 3's `code-review` pass and which ran the
 refuters/Noise Warden this run.
@@ -765,6 +818,12 @@ Below that:
 - every candidate dropped after refutation, with the refuter's one-line reason — this is the
   most useful part of the report and the easiest to omit
 - every finding downgraded, from what to what, and why
+- every **unresolved Copilot thread**, per PR: file, line, and a one-line gist of what Copilot
+  asked. These are not my findings and nothing was posted about them — they are what the author
+  has left open, and the most common reason a PR is not actually ready
+- every PR **held at the Copilot gate**, with its verdict, and whether a Copilot pass was
+  requested or I declined to request one
+- every candidate I dropped because Copilot had already said it, named as such
 - every mechanical check that failed, quoted
 - what the Noise Warden consolidated or ruled out of scope
 - **what you did not review**: files you skipped, paths you could not exercise, areas outside

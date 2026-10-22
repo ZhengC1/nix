@@ -3,6 +3,7 @@
 #
 # Companion to ado-pr.sh, which handles PRs I authored. This one only ever posts
 # findings, never fixes; it has no push, no resolve-my-own-thread, no worktree.
+# Its one other write is requesting Copilot's review pass, gated like the vote is.
 #
 # Read subcommands are safe to run freely:
 #   ado-review.sh review-prs [--include-drafts]  active PRs where I am a reviewer,
@@ -13,12 +14,17 @@
 #   ado-review.sh my-threads <pr> [--all]  threads I opened; --all includes resolved
 #   ado-review.sh needs-me <pr>            my threads where someone else spoke last
 #   ado-review.sh whoami                   the identity `az` is authenticated as
+#   ado-review.sh copilot-status <pr>      has GitHub Copilot reviewed this PR, and is
+#                                          its pass current? exit 0 = yes, 1 = no
+#   ado-review.sh copilot-threads <pr> [--all]  Copilot's own threads; --all includes resolved
 #
 # Write subcommands (gated by the routine and by env, see below):
 #   ado-review.sh comment <pr> <file> [--path <p> --line <n> [--end-line <n>]]
 #                                          [--iteration <n>] [--status <s>]
 #                                          open a new thread; refuses a duplicate body
 #   ado-review.sh vote <pr> <approve|approve-with-suggestions|wait-for-author|reject|reset>
+#   ado-review.sh request-copilot <pr>     add the GitHub Copilot identity as a reviewer,
+#                                          which is what triggers its review pass
 #
 # Verification subcommands. Exit 0 = check PASSED, 1 = check FAILED (the claim is
 # false), 2 = the check could not be run. Callers must treat 2 as a failure:
@@ -34,6 +40,8 @@
 # ADO_REVIEW_DRY_RUN=1     comment/vote print what they would send and write nothing.
 # ADO_REVIEW_ALLOW_VOTE=1  required by `vote` at all; a vote speaks in my name.
 # ADO_REVIEW_ALLOW_REJECT=1  additionally required for `reject`.
+# ADO_REVIEW_ALLOW_REVIEWER=1  required by `request-copilot`; it writes to someone
+#                          else's PR. ADO_COPILOT_ID overrides the identity it adds.
 #
 # `ado-review.sh help` prints this header.
 
@@ -104,6 +112,11 @@ print(json.dumps({"id": u["id"], "displayName": u.get("providerDisplayName")}, i
 }
 
 VOTE_NAMES='{10: "approved", 5: "approved-with-suggestions", 0: "no-vote", -5: "waiting-for-author", -10: "rejected"}'
+
+# GitHub Copilot's review is an org-level service identity ("GithubCopilotReview"),
+# which the identity *search* API does not return -- it can only be looked up by id.
+# So the id is a constant here, verified active before it is ever added as a reviewer.
+COPILOT_ID="${ADO_COPILOT_ID:-efc124f2-9811-4521-b6f8-975e615bd017}"
 
 # PRs where I am on the reviewer list, required or optional, in any project in
 # the organisation -- being added to a PR is what puts it here, not where it
@@ -385,6 +398,184 @@ cmd_vote() {
 }
 
 # ---------------------------------------------------------------------------
+# GitHub Copilot's pass. It reviews first; mine is the second opinion, so the
+# routine needs to know whether it has run against the code I am about to read.
+#
+# Exit 0 = Copilot has commented on the latest iteration, 1 = it has not
+# (never, or only on an earlier one), 2 = the state could not be read.
+#
+# One honest limit, stated in the output too: a Copilot pass that found nothing
+# leaves no comment, so "none" means *either* it never ran *or* it ran clean.
+# The API cannot tell those apart; `requestedAsReviewer` is the only hint.
+cmd_copilot_status() {
+    local pr=${1:?pr id required} threads iters prjson
+    threads=$(req GET "${BASE}/pullRequests/${pr}/threads?${API}") \
+        || die "could not read threads on PR ${pr}"
+    iters=$(req GET "${BASE}/pullRequests/${pr}/iterations?${API}") \
+        || die "could not read iterations on PR ${pr}"
+    prjson=$(req GET "${BASE}/pullRequests/${pr}?${API}") \
+        || die "could not read PR ${pr}"
+    printf '{"threads":%s,"iters":%s,"pr":%s}' "$threads" "$iters" "$prjson" | python3 -c '
+import sys, json, datetime
+cid = sys.argv[1]
+VOTES = '"$VOTE_NAMES"'
+d = json.load(sys.stdin)
+
+def is_copilot(a):
+    return (a or {}).get("id") == cid or "copilot" in ((a or {}).get("displayName") or "").lower()
+
+def when(v):
+    # ADO mixes 3- and 7-digit fractional seconds; compare as instants, not strings.
+    if not v:
+        return None
+    v = v.replace("Z", "+00:00")
+    if "." in v:
+        head, _, tail = v.partition(".")
+        frac, sign, off = tail.partition("+")
+        v = "%s.%s%s%s" % (head, frac[:6], sign, off)
+    try:
+        return datetime.datetime.fromisoformat(v)
+    except ValueError:
+        return None
+
+iters = d["iters"]["value"]
+latest = iters[-1] if iters else {}
+latest_at = when(latest.get("createdDate"))
+
+rows, last_at = [], None
+for t in d["threads"]["value"]:
+    if t.get("isDeleted"):
+        continue
+    comments = [c for c in t.get("comments", [])
+                if c.get("commentType") != "system" and not c.get("isDeleted")]
+    if not comments or not is_copilot(comments[0]["author"]):
+        continue
+    ctx = t.get("threadContext") or {}
+    for c in comments:
+        at = when(c.get("publishedDate"))
+        if at and (last_at is None or at > last_at):
+            last_at = at
+    rows.append({
+        "threadId": t["id"],
+        "status": t["status"],
+        "file": ctx.get("filePath"),
+        "line": (ctx.get("rightFileStart") or ctx.get("leftFileStart") or {}).get("line"),
+        "published": comments[0].get("publishedDate"),
+        "replies": len(comments) - 1,
+        "lastAuthor": comments[-1]["author"]["displayName"],
+    })
+
+if not rows:
+    verdict = "none"
+elif latest_at is None or (last_at is not None and last_at >= latest_at):
+    verdict = "current"
+else:
+    verdict = "stale"
+
+reviewer = next((r for r in d["pr"].get("reviewers", []) if is_copilot(r)), None)
+unresolved = [r for r in rows if r["status"] in ("active", "pending")]
+print(json.dumps({
+    "pr": d["pr"]["pullRequestId"],
+    "verdict": verdict,
+    "ran": verdict == "current",
+    "note": {
+        "current": "Copilot commented on the latest iteration.",
+        "stale": "Copilot commented, but only before the latest iteration.",
+        "none": "No Copilot comments: it either never ran or ran and found nothing.",
+    }[verdict],
+    "latestIteration": latest.get("id"),
+    "latestIterationAt": latest.get("createdDate"),
+    "lastCopilotCommentAt": last_at.isoformat() if last_at else None,
+    "requestedAsReviewer": reviewer is not None,
+    "copilotVote": VOTES.get((reviewer or {}).get("vote", 0), "unknown") if reviewer else None,
+    "threads": len(rows),
+    "unresolved": len(unresolved),
+    "unresolvedThreads": unresolved,
+}, indent=2))
+sys.exit(0 if verdict == "current" else 1)' "$COPILOT_ID"
+}
+
+# Copilot's threads in full, for dedupe and for the report. Unresolved only by
+# default -- those are what the author still owes someone an answer on.
+cmd_copilot_threads() {
+    local pr=${1:?pr id required} scope=${2:-unresolved}
+    local all=0
+    [[ $scope == --all || $scope == all ]] && all=1
+    req GET "${BASE}/pullRequests/${pr}/threads?${API}" | python3 -c '
+import sys, json
+cid, show_all = sys.argv[1], sys.argv[2] == "1"
+
+def is_copilot(a):
+    return (a or {}).get("id") == cid or "copilot" in ((a or {}).get("displayName") or "").lower()
+
+out = []
+for t in json.load(sys.stdin)["value"]:
+    if t.get("isDeleted"):
+        continue
+    comments = [c for c in t.get("comments", [])
+                if c.get("commentType") != "system" and not c.get("isDeleted")]
+    if not comments or not is_copilot(comments[0]["author"]):
+        continue
+    if not show_all and t.get("status") not in ("active", "pending"):
+        continue
+    ctx = t.get("threadContext") or {}
+    out.append({
+        "threadId": t["id"],
+        "status": t["status"],
+        "file": ctx.get("filePath"),
+        "line": (ctx.get("rightFileStart") or ctx.get("leftFileStart") or {}).get("line"),
+        "replies": len(comments) - 1,
+        "lastAuthor": comments[-1]["author"]["displayName"],
+        "comments": [{"id": c["id"], "author": c["author"]["displayName"],
+                      "published": c.get("publishedDate"), "content": c.get("content", "")}
+                     for c in comments],
+    })
+print(json.dumps(out, indent=2))' "$COPILOT_ID" "$all"
+}
+
+# Adding Copilot to the reviewer list is what triggers its pass. It is still a
+# write to someone else's PR, so it is gated like a vote is.
+cmd_request_copilot() {
+    local pr=${1:?pr id required}
+    [[ ${ADO_REVIEW_ALLOW_REVIEWER:-} == 1 ]] || die \
+        "adding a reviewer writes to someone else's PR -- set ADO_REVIEW_ALLOW_REVIEWER=1 only after the user approves this specific request"
+
+    local name
+    name=$(req GET "https://vssps.dev.azure.com/${ORG}/_apis/identities?${API}&identityIds=${COPILOT_ID}" \
+        | python3 -c '
+import sys, json
+v = json.load(sys.stdin).get("value") or []
+if not v:
+    print("ado-review.sh: no identity %s in this organisation" % sys.argv[1], file=sys.stderr)
+    sys.exit(2)
+i = v[0]
+name = i.get("customDisplayName") or (i.get("properties", {}).get("Account", {}) or {}).get("$value") or ""
+if not i.get("isActive") or "copilot" not in name.lower():
+    print("ado-review.sh: identity %s is %r, active=%s -- refusing to add it"
+          % (sys.argv[1], name, i.get("isActive")), file=sys.stderr)
+    sys.exit(2)
+print(name)' "$COPILOT_ID") || die "could not verify the Copilot identity ${COPILOT_ID}"
+
+    if [[ ${ADO_REVIEW_DRY_RUN:-} == 1 ]]; then
+        echo "DRY RUN: would add '$name' as a reviewer on PR $pr to trigger its review"
+        return 0
+    fi
+
+    req PUT "${BASE}/pullRequests/${pr}/reviewers/${COPILOT_ID}?${API}" '{"vote":0}' >/dev/null
+    # Read it back rather than trusting the PUT response.
+    req GET "${BASE}/pullRequests/${pr}?${API}" | python3 -c '
+import sys, json
+cid = sys.argv[1]
+p = json.load(sys.stdin)
+r = next((r for r in p.get("reviewers", []) if r.get("id") == cid), None)
+if r is None:
+    print("FAIL: Copilot is not on PR %s'"'"'s reviewer list after the request" % p["pullRequestId"],
+          file=sys.stderr)
+    sys.exit(1)
+print("requested: %s is now a reviewer on PR %s" % (r.get("displayName"), p["pullRequestId"]))' "$COPILOT_ID"
+}
+
+# ---------------------------------------------------------------------------
 # Verification. Exit 0 = passed, 1 = the claim is false, 2 = could not check.
 
 cmd_posted() {
@@ -543,7 +734,8 @@ sys.exit(1 if need else 0)'
 # Every subcommand below that takes a <pr> is repo-scoped, so the repository has
 # to be resolved before it runs, not inside each one.
 case ${1:-} in
-    about|iterations|files|my-threads|needs-me|comment|vote|posted|anchored|line-in-diff|vote-status|review-audit)
+    about|iterations|files|my-threads|needs-me|comment|vote|posted|anchored|line-in-diff|vote-status|review-audit|\
+    copilot-status|copilot-threads|request-copilot)
         set_base_for_pr "${2:?pr id required}" ;;
 esac
 
@@ -557,6 +749,9 @@ case ${1:-} in
     whoami)        shift; cmd_whoami "$@" ;;
     comment)       shift; cmd_comment "$@" ;;
     vote)          shift; cmd_vote "$@" ;;
+    copilot-status)   shift; cmd_copilot_status "$@" ;;
+    copilot-threads)  shift; cmd_copilot_threads "$@" ;;
+    request-copilot)  shift; cmd_request_copilot "$@" ;;
     posted)        shift; cmd_posted "$@" ;;
     anchored)      shift; cmd_anchored "$@" ;;
     line-in-diff)  shift; cmd_line_in_diff "$@" ;;
