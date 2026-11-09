@@ -200,6 +200,13 @@ in
       source = ../dotfiles/claude/scripts/claude-sweep.sh;
       executable = true;
     };
+    # Planner for the scheduled review-open-prs-sweep task: lock, seen-state,
+    # queue and Copilot gate in one call, so a run with nothing new costs one
+    # tool call instead of several per queued PR.
+    ".claude/scripts/review-sweep.sh" = {
+      source = ../dotfiles/claude/scripts/review-sweep.sh;
+      executable = true;
+    };
 
     ".claude/hooks/tmux-claude-prefix.sh" = {
       source = ../dotfiles/claude/hooks/tmux-claude-prefix.sh;
