@@ -20,9 +20,10 @@
 #      the lock is already released and stdout is the whole report
 #   2  failure (az auth, ADO unreachable); the lock is already released
 #
-# `plan` writes to ADO only through reading. Its one state write besides the
-# lock is recording PRs I already reviewed by hand before this routine existed,
-# which the routine has always done at this step.
+# `plan` writes to ADO only through reading, and never records a PR: only
+# `record`, run after a review this routine finished, writes reviewed.json. So a
+# PR is skipped only when this routine reviewed it at the current tip -- a vote or
+# thread of mine left by hand does not count.
 #
 # REVIEW_SWEEP_STATE overrides the state dir; ADO_REVIEW overrides the helper.
 
@@ -106,14 +107,9 @@ for q in queue:
         head, it = about["lastMergeSourceCommit"], about["iterations"]
         prev = seen.get(pr)
         if prev is None:
-            _, mine = ado_json("my-threads", pr, "--all")
-            if about["myVote"] != "no-vote" or mine:
-                seen[pr] = {"head": head, "iteration": it, "at": stamp}
-                rows.append(("skip", label, "already reviewed before this routine existed"))
-                continue
             mode, since = "full", None
         elif prev.get("head") == head:
-            rows.append(("skip", label, "already reviewed at this tip"))
+            rows.append(("skip", label, "already reviewed by this routine at this tip"))
             continue
         else:
             mode, since = "incremental", prev.get("iteration")
