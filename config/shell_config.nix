@@ -39,6 +39,13 @@
         *)
           if [ -e "$HOME/.nix-profile/etc/profile.d/nix.sh" ]; then
             . "$HOME/.nix-profile/etc/profile.d/nix.sh"
+          elif [ -e "/nix/var/nix/profiles/default/etc/profile.d/nix-daemon.sh" ]; then
+            # Multi-user (daemon) install. The installer hooks this into /etc/zshrc
+            # and /etc/bashrc, but macOS updates overwrite those files and drop the
+            # hook, so source it here too. The guard is cleared because an inherited
+            # one would make the script a no-op while PATH is still missing.
+            unset __ETC_PROFILE_NIX_SOURCED
+            . "/nix/var/nix/profiles/default/etc/profile.d/nix-daemon.sh"
           fi
           ;;
       esac
@@ -114,6 +121,13 @@
         *)
           if [ -e "$HOME/.nix-profile/etc/profile.d/nix.sh" ]; then
             emulate sh -c '. "$HOME/.nix-profile/etc/profile.d/nix.sh"'
+          elif [ -e "/nix/var/nix/profiles/default/etc/profile.d/nix-daemon.sh" ]; then
+            # Multi-user (daemon) install. The installer hooks this into /etc/zshrc
+            # and /etc/bashrc, but macOS updates overwrite those files and drop the
+            # hook, so source it here too. The guard is cleared because an inherited
+            # one would make the script a no-op while PATH is still missing.
+            unset __ETC_PROFILE_NIX_SOURCED
+            emulate sh -c '. "/nix/var/nix/profiles/default/etc/profile.d/nix-daemon.sh"'
           fi
           ;;
       esac
