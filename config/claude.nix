@@ -97,6 +97,20 @@ let
         };
       };
     };
+    # Plugins actually turned on. `/plugin install` would write this into
+    # ~/.claude/settings.json, which is a read-only Nix symlink here, so the
+    # enable has to be declared instead. Keyed "<plugin>@<marketplace>"; the
+    # marketplace must also appear in extraKnownMarketplaces above. Claude Code
+    # clones/installs an enabled plugin on next startup if it is not cached yet
+    # (the cache under ~/.claude/plugins/ stays mutable, unmanaged state).
+    #
+    # dotnet-agent-skills ships 16 plugins (dotnet, dotnet-aspnetcore,
+    # dotnet-msbuild, dotnet-test, ...); add more lines here as needed.
+    enabledPlugins = {
+      # Microsoft's AI/ML skills for .NET: technology selection, LLM
+      # integration, agentic workflows, RAG, MCP, ML.NET.
+      "dotnet-ai@dotnet-agent-skills" = true;
+    };
     # Status line shown at the bottom of the Claude Code TUI, rendered by
     # oh-my-posh's built-in `claude` segment.
     statusLine = {

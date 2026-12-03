@@ -209,7 +209,7 @@ cmd_files() {
             | python3 -c 'import sys,json; v=json.load(sys.stdin)["value"]; print(v[-1]["id"] if v else "")')
         [[ -n $it ]] || die "PR $pr has no iterations"
     fi
-    req GET "${BASE}/pullRequests/${pr}/iterations/${it}/changes?${API}" | python3 -c '
+    req GET "${BASE}/pullRequests/${pr}/iterations/${it}/changes?\$top=2000&${API}" | python3 -c '
 import sys, json
 out = []
 for c in json.load(sys.stdin).get("changeEntries", []):

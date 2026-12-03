@@ -27,7 +27,7 @@
     lua-language-server
 
     # .NET (SDK includes the runtime, MSBuild, and dotnet CLI)
-    dotnet-sdk_9
+    dotnet-sdk_10
     csharprepl      # C# REPL
 
     # Build & misc

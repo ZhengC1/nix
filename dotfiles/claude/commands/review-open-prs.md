@@ -120,9 +120,12 @@ Azure DevOps calls, no worktrees, no `az`, no other phase, and no model-selectio
    context-isolated refuter subagents try to *kill* each finding and it is posted only if they
    fail; anything they split on is downgraded to `Question:` instead of being dropped or posted
    as a defect.
-4. The Copilot gate in two lines: a PR Copilot has not reviewed is held, not reviewed, and
+4. The Copilot gate in three lines: a PR Copilot has not reviewed is held, not reviewed, and
    `request-copilot` triggers its pass only with my yes in chat; `--no-copilot-gate` overrides
-   the hold and is then stated in the report.
+   the hold and is then stated in the report. Two cases are exempt because Copilot's pass can
+   never come: a PR with more than 100 changed files (Copilot will not review it), and a PR
+   where Copilot is not on the reviewer list at all (nothing is pending). Both are reviewed
+   without waiting and flagged as such.
 5. Voting is separately gated (`ADO_REVIEW_ALLOW_VOTE=1`, plus my yes in chat) and is never
    implied by having finished a review.
 6. The script help texts, available separately: `~/.claude/scripts/ado-review.sh help`,
@@ -234,9 +237,24 @@ reject an unrecognised level by asking me rather than guessing.
    commented on the latest iteration, 1 = it has not, 2 = the state could not be read), and
    print its verdict beside the PR:
 
+   **Size check first: Copilot will not run on a PR with more than 100 changed files.** For a
+   PR that is not `current`, count the files in `ado-review.sh files <pr>` before holding it.
+   Over 100, the verdict is **`too large`**: holding it would hold it forever, and
+   `request-copilot` would add a reviewer that never reviews — so do not hold, do not ask to
+   request Copilot, and proceed to Phase 1 as if under `--no-copilot-gate`. State it in the run
+   header and the report exactly as that flag requires, with the file count, so every finding
+   is read knowing Copilot had not filtered it first.
+
    - **`current`** — Copilot's pass covers the code I am about to read. Proceed to Phase 1.
-   - **`stale` or `none`** — **hold the PR: no checkout, no review, nothing posted.** Say which
-     PRs are held and why, ask for my explicit yes, and only then, once per held PR:
+   - **`none` with `requestedAsReviewer: false`** — Copilot is not on the PR, so no pass is
+     pending and holding waits on nothing. Ask once whether to request Copilot, exactly as the
+     next bullet gates it; on my no — or in an unattended run, where nobody can say yes (the
+     scheduled sweep's planner marks these `Copilot not a reviewer`) — review it without its
+     pass, as if under `--no-copilot-gate`, and flag it that way in the run header and the
+     report.
+   - **`stale`, or `none` with Copilot already a reviewer** — **hold the PR: no checkout, no
+     review, nothing posted.** Say which PRs are held and why, ask for my explicit yes, and
+     only then, once per held PR:
      `ADO_REVIEW_ALLOW_REVIEWER=1 ado-review.sh request-copilot <pr>`. Adding Copilot to the
      reviewer list is what triggers its pass, and it is a write to someone else's PR, so it is
      gated exactly like a vote — my yes in this conversation, never a default, never in bulk
@@ -249,7 +267,9 @@ reject an unrecognised level by asking me rather than guessing.
    finds nothing leaves no comment, so it looks exactly like a pass that never ran, and
    `requestedAsReviewer` is the only hint. Never resolve that ambiguity in favour of "it must
    have run clean" — a redundant Copilot pass costs nothing of mine, and my review landing on
-   code Copilot never saw costs me the cheap half of the findings.
+   code Copilot never saw costs me the cheap half of the findings. The ambiguity only exists
+   while Copilot is on the reviewer list; with `requestedAsReviewer: false` there is nothing it
+   could have run as, which is why that case is reviewed rather than held.
 
    `--no-copilot-gate` reviews a held PR anyway. Then say so **in the run header and in the
    report**, so every finding from that PR is read knowing Copilot had not filtered it first.
@@ -808,7 +828,8 @@ Then report, across all PRs:
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 
 The Copilot column is its Phase 0 verdict and its unresolved thread count — `current, 2 open`,
-`none — held`, `stale — reviewed anyway (--no-copilot-gate)`.
+`none — held`, `stale — reviewed anyway (--no-copilot-gate)`, `too large (137 files) — no Copilot
+pass possible`, `none — not a reviewer, reviewed without its pass`.
 
 Below the table, say which model ran Phase 3's `code-review` pass and which ran the
 refuters/Noise Warden this run.
@@ -822,7 +843,8 @@ Below that:
   asked. These are not my findings and nothing was posted about them — they are what the author
   has left open, and the most common reason a PR is not actually ready
 - every PR **held at the Copilot gate**, with its verdict, and whether a Copilot pass was
-  requested or I declined to request one
+  requested or I declined to request one, and every PR that skipped the gate as `too large`
+  (with its file count) or as `not a reviewer`
 - every candidate I dropped because Copilot had already said it, named as such
 - every mechanical check that failed, quoted
 - what the Noise Warden consolidated or ruled out of scope

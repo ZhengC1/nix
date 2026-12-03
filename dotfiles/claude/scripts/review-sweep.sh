@@ -25,6 +25,12 @@
 # PR is skipped only when this routine reviewed it at the current tip -- a vote or
 # thread of mine left by hand does not count.
 #
+# The Copilot gate holds a PR until Copilot's pass is current, except where that
+# pass can never come: more than 100 changed files (Copilot will not run), or
+# Copilot not on the reviewer list at all (`none` with requestedAsReviewer false).
+# Nobody is at the keyboard to request-copilot, so holding those would hold them
+# forever; they are reviewed instead, with a note the report must carry.
+#
 # REVIEW_SWEEP_STATE overrides the state dir; ADO_REVIEW overrides the helper.
 
 set -euo pipefail
@@ -123,6 +129,8 @@ for q in queue:
             _, files = ado_json("files", pr)
             if len(files or []) > 100:
                 note = f"too large for Copilot ({len(files)} files) -- reviewed without its pass"
+            elif cop["verdict"] == "none" and not cop.get("requestedAsReviewer"):
+                note = "Copilot not a reviewer on this PR -- reviewed without its pass"
             else:
                 rows.append(("held", label, f'Copilot {cop["verdict"]}'))
                 continue
