@@ -452,6 +452,10 @@ for t in d["threads"]["value"]:
         continue
     ctx = t.get("threadContext") or {}
     for c in comments:
+        # Only comments Copilot wrote date its pass. The author replying in one
+        # of its threads after a new push must not make a stale pass look current.
+        if not is_copilot(c.get("author")):
+            continue
         at = when(c.get("publishedDate"))
         if at and (last_at is None or at > last_at):
             last_at = at
