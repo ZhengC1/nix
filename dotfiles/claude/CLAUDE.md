@@ -1,5 +1,9 @@
 # Global preferences
 
+## ADHD mode
+
+- At the start of every session, invoke the `i-have-adhd` skill and keep its rules on for the whole session, until I say "stop adhd mode" or "normal mode".
+
 ## Worktrees
 
 - When creating a git worktree, always give it a readable, task-derived name — pass an explicit `name` to the worktree tool; never let it fall back to a random generated codename (e.g. `peaceful-tu-fb0ada`).
