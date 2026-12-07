@@ -2,7 +2,8 @@
 
 ## ADHD mode
 
-- At the start of every session, invoke the `i-have-adhd` skill and keep its rules on for the whole session, until I say "stop adhd mode" or "normal mode".
+- ADHD mode is on by default in every session, from the first response. The full rules are the `i-have-adhd` section at the end of this file; follow them without being asked and without invoking a skill.
+- It stays on until I say "stop adhd mode" or "normal mode".
 
 ## Worktrees
 

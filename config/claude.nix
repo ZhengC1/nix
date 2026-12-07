@@ -20,6 +20,23 @@ let
   # expand handling (so the terminal's native text selection works again) while
   # leaving mouse-wheel scrolling intact. Only takes effect in the fullscreen
   # renderer (`/tui fullscreen` or CLAUDE_CODE_NO_FLICKER=1).
+  # ADHD mode rules. Inlined into ~/.claude/CLAUDE.md so they are in context
+  # in every session: the skill is marked disable-model-invocation, so Claude
+  # cannot load it itself and an instruction to "invoke the skill" does nothing.
+  adhdRules = builtins.readFile ../dotfiles/claude/adhd-mode.md;
+  adhdSkillHeader = ''
+    ---
+    name: i-have-adhd
+    description: 'Shape output for a reader with ADHD: lead with the next action, number multi-step work, restate state across turns, suppress tangents, give specific time estimates, make wins visible. Invoke with /i-have-adhd; stays on until "stop adhd mode".'
+    disable-model-invocation: true
+    license: MIT
+    metadata:
+      tags: "ADHD, Output Style, Productivity, Formatting"
+      category: "productivity"
+    ---
+
+  '';
+
   settings = {
     env = {
       CLAUDE_CODE_DISABLE_MOUSE_CLICKS = "1";
@@ -174,7 +191,9 @@ in
     ".claude/CLAUDE.md".text =
       builtins.readFile ../dotfiles/claude/CLAUDE.md
       + "\n"
-      + builtins.readFile ../dotfiles/claude/instructions.md;
+      + builtins.readFile ../dotfiles/claude/instructions.md
+      + "\n"
+      + adhdRules;
 
     ".claude/instructions.md".source = ../dotfiles/claude/instructions.md;
 
@@ -192,6 +211,10 @@ in
 
     ".claude/skills/grill-me/SKILL.md".source =
       ../dotfiles/claude/skills/grill-me/SKILL.md;
+
+    # Kept as a skill too, so /i-have-adhd still turns the mode back on after
+    # a "stop adhd mode". Same body as the copy inlined into CLAUDE.md above.
+    ".claude/skills/i-have-adhd/SKILL.md".text = adhdSkillHeader + adhdRules;
 
     # Azure DevOps helpers the slash commands shell out to by absolute path.
     ".claude/scripts/ado-pr.sh" = {
