@@ -113,16 +113,6 @@ let
           repo = "dotnet/skills";
         };
       };
-      # hellosverre's Claude Code mods. Ships `skins` (tool rows, diff/table/
-      # Mermaid cards, usage band, 16 themes, /skin to swap them live) and
-      # points at three more plugins hosted in their own repos: redgreen,
-      # smart-compact, mod-store. Needs Claude Code 2.1.287 or later.
-      hellosverre-mods = {
-        source = {
-          source = "github";
-          repo = "hellosverre/claude-skins";
-        };
-      };
     };
     # Plugins actually turned on. `/plugin install` would write this into
     # ~/.claude/settings.json, which is a read-only Nix symlink here, so the
@@ -137,10 +127,6 @@ let
       # Microsoft's AI/ML skills for .NET: technology selection, LLM
       # integration, agentic workflows, RAG, MCP, ML.NET.
       "dotnet-ai@dotnet-agent-skills" = true;
-      # Redraws the TUI: tool rows with icons and timings, edits as diff
-      # cards, tables/code/Mermaid as cards, a live usage band. `/skin` picks
-      # a theme; `/skin off` falls back to Claude Code's own drawing.
-      "skins@hellosverre-mods" = true;
     };
     # Status line shown at the bottom of the Claude Code TUI, rendered by
     # oh-my-posh's built-in `claude` segment.
