@@ -48,6 +48,9 @@ bootstrap: install home
 # Bootstraps home-manager: builds the activation package straight from the
 # flake (using the home-manager pinned in flake.lock) and activates it, so no
 # home-manager CLI needs to exist beforehand. home.nix installs the CLI itself.
+# On a terminal it finishes by exec'ing $SHELL so the new config is live right
+# away; that shell runs under make, so exiting it returns to the old one. Skipped
+# when not on a terminal (scripts, CI) so the target never blocks there.
 .PHONY: home
 home:
 	@echo "Activating home-manager config: $(HM_TARGET)"
@@ -56,7 +59,12 @@ home:
 	       ".#homeConfigurations.$(HM_TARGET).activationPackage") \
 	  && HOME_MANAGER_BACKUP_EXT=backup "$$out/activate" \
 	  && echo "" \
-	  && echo "✓ Home manager configured! Start a new shell (or: exec \$$SHELL)."
+	  && if [ -t 0 ] && [ -t 1 ]; then \
+	       echo "✓ Home manager configured! Starting a new shell."; \
+	       exec "$$SHELL"; \
+	     else \
+	       echo "✓ Home manager configured! Start a new shell (or: exec \$$SHELL)."; \
+	     fi
 
 .PHONY: clean
 clean:
