@@ -37,7 +37,8 @@
       # Keep this list short and say why each one is here -- every entry trades
       # the release channel's stability for a newer version.
       #
-      #   claude-code: 26.05 is stuck on 2.1.223, well behind current releases.
+      #   claude-code: 26.05 is stuck on 2.1.223; the `skins` plugin enabled in
+      #   config/claude.nix needs 2.1.287 or later.
       unstablePackages = [ "claude-code" ];
       unstableOverlay = system: _final: _prev:
         let
