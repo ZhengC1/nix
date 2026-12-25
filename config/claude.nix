@@ -229,6 +229,9 @@ in
 
     ".claude/skills/grill-me/SKILL.md".source =
       ../dotfiles/claude/skills/grill-me/SKILL.md;
+    # Architect grills me into a spec, manager dispatches tasks to worker agents.
+    ".claude/skills/software-factory/SKILL.md".source =
+      ../dotfiles/claude/skills/software-factory/SKILL.md;
 
     # Kept as a skill too, so /i-have-adhd still turns the mode back on after
     # a "stop adhd mode". Same body as the copy inlined into CLAUDE.md above.
