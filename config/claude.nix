@@ -254,6 +254,13 @@ in
     # and tmux session they create to it, so a run that is interrupted before
     # its cleanup phase is still cleaned up -- by the next run, once the
     # leftovers are a day old.
+    # PR watcher for the software-factory skill: polls GitHub with one GraphQL
+    # call and exits only when a factory PR changes, so no model tokens are
+    # spent on polls that find nothing.
+    ".claude/scripts/factory-pr-watch.sh" = {
+      source = ../dotfiles/claude/scripts/factory-pr-watch.sh;
+      executable = true;
+    };
     ".claude/scripts/claude-sweep.sh" = {
       source = ../dotfiles/claude/scripts/claude-sweep.sh;
       executable = true;
