@@ -15,6 +15,14 @@ let
   # through to the normal permission flow.
   tmuxRenameHook = "${claudeHome}/hooks/approve-tmux-rename.py";
 
+  # SessionStart hook from `herdr integration install claude`, which cannot run
+  # here because it writes into the read-only settings.json. It tells herdr
+  # which Claude session runs in which pane, and exits at once outside herdr.
+  # dotfiles/claude/hooks/herdr-agent-state.sh is a verbatim copy of what herdr
+  # installs: to refresh it after a herdr upgrade, run the install with
+  # HOME pointed at an empty dir and copy the script back.
+  herdrHook = "${claudeHome}/hooks/herdr-agent-state.sh";
+
   # Claude Code reads env vars from settings.json's `env` block on startup.
   # CLAUDE_CODE_DISABLE_MOUSE_CLICKS turns off click / click-drag / click-to-
   # expand handling (so the terminal's native text selection works again) while
@@ -154,6 +162,18 @@ let
       padding = 0;
     };
     hooks = {
+      SessionStart = [
+        {
+          matcher = "^(startup|resume|clear|compact|fork)$";
+          hooks = [
+            {
+              type = "command";
+              command = "bash '${herdrHook}' session";
+              timeout = 10;
+            }
+          ];
+        }
+      ];
       PreToolUse = [
         {
           matcher = "Bash";
@@ -279,6 +299,10 @@ in
     };
     ".claude/hooks/approve-tmux-rename.py" = {
       source = ../dotfiles/claude/hooks/approve-tmux-rename.py;
+      executable = true;
+    };
+    ".claude/hooks/herdr-agent-state.sh" = {
+      source = ../dotfiles/claude/hooks/herdr-agent-state.sh;
       executable = true;
     };
   };
