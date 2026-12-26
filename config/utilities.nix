@@ -39,6 +39,7 @@
     tmux
     gh           # GitHub CLI
     claude-code  # Claude Code CLI
+    herdr        # terminal agent multiplexer (from nixpkgs-unstable, see flake.nix)
     hyperfine    # benchmarking
     tokei        # count lines of code
     python3Packages.ptpython  # advanced Python REPL

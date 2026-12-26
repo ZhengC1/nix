@@ -39,7 +39,8 @@
       #
       #   claude-code: 26.05 is stuck on 2.1.223; the `skins` plugin enabled in
       #   config/claude.nix needs 2.1.287 or later.
-      unstablePackages = [ "claude-code" ];
+      #   herdr: not packaged in 26.05 at all; unstable has it.
+      unstablePackages = [ "claude-code" "herdr" ];
       unstableOverlay = system: _final: _prev:
         let
           unstable = import nixpkgs-unstable {
