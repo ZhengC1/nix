@@ -37,7 +37,7 @@ nix flake update    # bump input versions in flake.lock, then `make home`
 **`home.nix` is the entry point** and imports every module from `config/`. Shared modules are always imported; `config/macos.nix` and `config/linux.nix` are conditionally imported via `lib.optionals isDarwin/isLinux`. The `isDarwin`/`isLinux` booleans are derived from the `system` string suffix and threaded through `extraSpecialArgs`.
 
 **Module layout (`config/`):**
-- `shell_config.nix` — bash **and** zsh (kept in sync by hand), plus starship, zoxide, fzf, direnv. Both shells auto-`exec tmux` on interactive start (skipped under VSCode to avoid breaking PATH capture).
+- `shell_config.nix` — bash **and** zsh (kept in sync by hand), plus starship, zoxide, fzf, direnv. Both shells can auto-`exec tmux` on interactive start, but only when `AUTO_TMUX` is set (off by default; also skipped under VSCode to avoid breaking PATH capture).
 - `programming_lang.nix` — language servers/formatters/build tools installed via Nix. Language *runtimes* are deliberately NOT managed by Nix — pyenv/nvm/rustup/ghcup own those, and the shell init sources them.
 - `utilities.nix` — CLI tools (ripgrep, bat, eza, fd, jq, gh, `claude-code`, etc.) plus container tooling (`docker-client`, `docker-compose`, `podman`).
 - `gitconfig.nix`, `tmux.nix`, `neovim.nix`, `macos.nix`, `linux.nix`.

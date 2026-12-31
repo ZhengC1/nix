@@ -32,7 +32,7 @@
     # home-manager owns ~/.profile, which drops the line the Nix installer put
     # there to source nix.sh — and bash only reads ~/.profile for login shells
     # anyway, so a plain terminal never got ~/.nix-profile/bin on PATH.
-    # bashrcExtra lands at the top of ~/.bashrc, ahead of the tmux exec below.
+    # bashrcExtra lands at the top of ~/.bashrc, ahead of the (opt-in) tmux exec below.
     bashrcExtra = ''
       case ":$PATH:" in
         *":$HOME/.nix-profile/bin:"*) ;;
@@ -58,14 +58,15 @@
     '';
 
     initExtra = ''
-      # Auto-attach to tmux if not already inside a session.
+      # Auto-attach to tmux if not already inside a session. Off by default:
+      # opt in by setting AUTO_TMUX=1 in the terminal's environment.
       # Skip under IDEs (VSCode, JetBrains/Rider): they spawn a login shell at
       # startup to resolve the shell environment, and `exec tmux` would replace
       # that shell before they capture PATH — leaving them unable to find nix
       # binaries. The `[ -t 1 ]` guard also covers this generically: env probes
       # capture stdout through a pipe, so it is not a tty, whereas a real
       # interactive terminal (including the IDEs' own terminals) keeps one.
-      if command -v tmux &>/dev/null && [ -n "$PS1" ] && [ -t 1 ] && \
+      if [ -n "$AUTO_TMUX" ] && command -v tmux &>/dev/null && [ -n "$PS1" ] && [ -t 1 ] && \
          [[ ! "$TERM" =~ screen ]] && [[ ! "$TERM" =~ tmux ]] && \
          [ "$TERM_PROGRAM" != "vscode" ] && [ -z "$VSCODE_RESOLVING_ENVIRONMENT" ] && \
          [ -z "$TMUX" ]; then
@@ -141,14 +142,15 @@
 
     # initExtra is deprecated in favour of initContent.
     initContent = ''
-      # Auto-attach to tmux if not already inside a session.
+      # Auto-attach to tmux if not already inside a session. Off by default:
+      # opt in by setting AUTO_TMUX=1 in the terminal's environment.
       # Skip under IDEs (VSCode, JetBrains/Rider): they spawn a login shell at
       # startup to resolve the shell environment, and `exec tmux` would replace
       # that shell before they capture PATH — leaving them unable to find nix
       # binaries. The `[ -t 1 ]` guard also covers this generically: env probes
       # capture stdout through a pipe, so it is not a tty, whereas a real
       # interactive terminal (including the IDEs' own terminals) keeps one.
-      if command -v tmux &>/dev/null && [ -n "$PS1" ] && [ -t 1 ] && \
+      if [ -n "$AUTO_TMUX" ] && command -v tmux &>/dev/null && [ -n "$PS1" ] && [ -t 1 ] && \
          [[ ! "$TERM" =~ screen ]] && [[ ! "$TERM" =~ tmux ]] && \
          [ "$TERM_PROGRAM" != "vscode" ] && [ -z "$VSCODE_RESOLVING_ENVIRONMENT" ] && \
          [ -z "$TMUX" ]; then
